@@ -352,9 +352,5 @@ class LiveSession(
         private const val INPUT_RATE = 16000
         private const val OUTPUT_RATE = 24000
         private const val INPUT_CHUNK_BYTES = 3200
-        private val FALLBACK_MODELS = listOf(
-            "gemini-4-live",
-            "gemini-live-2.5-flash-native-audio"
-        )
     }
 }
