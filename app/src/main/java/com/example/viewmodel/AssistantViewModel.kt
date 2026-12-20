@@ -126,6 +126,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     private var talkingPulseJob: Job? = null
     private var resetStateJob: Job? = null
     private var activeCommandJob: Job? = null
+    private var liveSession: com.example.ai.LiveSession? = null
 
     private val _uiState = MutableStateFlow(AssistantUiState())
     val uiState: StateFlow<AssistantUiState> = _uiState.asStateFlow()
@@ -342,6 +343,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         store.saveBoolean(PrefKeys.ENABLED, enabled)
         if (!enabled) {
             stopListening()
+            stopLive("SAJI band kiya.")
             activeCommandJob?.cancel()
         }
         _uiState.update { s ->
@@ -373,6 +375,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             }
             s.copy(settings = updated, liveStatusLabel = computeLiveStatus(updated))
         }
+        if (key == PrefKeys.LIVE && !value) stopLive("Live OFF kar diya.")
     }
 
     fun setTheme(themeId: String) {
@@ -422,6 +425,10 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun onMicTap(requestMicPermission: () -> Unit) {
+        if (_uiState.value.settings.liveEnabled) {
+            toggleLive(requestMicPermission)
+            return
+        }
         val state = _uiState.value
         if (!state.settings.enabled) {
             setPowerEnabled(true)
@@ -463,6 +470,99 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             return
         }
         startListening()
+    }
+
+    private fun toggleLive(requestMicPermission: () -> Unit) {
+        val existing = liveSession
+        if (existing != null) {
+            liveSession = null
+            existing.stop("Live band kiya.")
+            _uiState.update {
+                it.copy(
+                    robotState = if (it.settings.enabled) RobotState.IDLE else RobotState.SLEEP,
+                    liveStatusLabel = computeLiveStatus(it.settings),
+                    lastToast = ToastMessage("Live band kar diya.", true)
+                )
+            }
+            return
+        }
+
+        val current = _uiState.value.settings
+        if (current.geminiKey.isBlank()) {
+            _uiState.update {
+                it.copy(
+                    liveStatusLabel = "Key missing",
+                    lastToast = ToastMessage("Gemini API key add karo, phir Live chalao.", false, FixAction.API_KEYS)
+                )
+            }
+            return
+        }
+        if (!readPermissions().micGranted) {
+            _uiState.update {
+                it.copy(
+                    liveStatusLabel = "Microphone permission missing",
+                    lastToast = ToastMessage("Live ke liye Microphone permission chahiye.", false, FixAction.MIC)
+                )
+            }
+            requestMicPermission()
+            return
+        }
+
+        lateinit var created: com.example.ai.LiveSession
+        created = com.example.ai.LiveSession(
+            appContext,
+            current.geminiKey,
+            current.liveModel,
+            object : com.example.ai.LiveSession.Host {
+                override fun onStatus(message: String) {
+                    _uiState.update {
+                        it.copy(
+                            robotState = if (it.settings.enabled) RobotState.LISTENING else RobotState.SLEEP,
+                            liveStatusLabel = message
+                        )
+                    }
+                }
+
+                override fun onToolCommand(command: String, reply: (String) -> Unit) {
+                    _uiState.update { it.copy(robotState = RobotState.THINKING, liveStatusLabel = "Command: " + command.take(70)) }
+                    runCommand(command) { result ->
+                        reply(result)
+                        _uiState.update {
+                            if (liveSession != null) it.copy(robotState = RobotState.LISTENING)
+                            else it
+                        }
+                    }
+                }
+
+                override fun onEnded(reason: String) {
+                    if (liveSession === created) {
+                        liveSession = null
+                        _uiState.update {
+                            it.copy(
+                                robotState = if (it.settings.enabled) RobotState.IDLE else RobotState.SLEEP,
+                                liveStatusLabel = computeLiveStatus(it.settings),
+                                lastToast = ToastMessage(reason, !reason.startsWith("failed."))
+                            )
+                        }
+                    }
+                }
+            }
+        )
+        liveSession = created
+        _uiState.update {
+            it.copy(
+                robotState = RobotState.LISTENING,
+                liveStatusLabel = "Gemini Live connect ho raha hai...",
+                lastToast = ToastMessage("Live start ho raha hai. Mic active rahega.", true)
+            )
+        }
+        created.start()
+    }
+
+    private fun stopLive(reason: String) {
+        val current = liveSession ?: return
+        liveSession = null
+        current.stop(reason)
     }
 
     private fun startListening() {
@@ -545,7 +645,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         setIdleDelayed(100)
     }
 
-    fun runCommand(rawCommand: String) {
+    fun runCommand(rawCommand: String, onComplete: ((String) -> Unit)? = null) {
         val clean = rawCommand.trim()
         if (clean.isEmpty()) return
 
@@ -561,11 +661,17 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             delay(140)
             val local = engine.executeLocal(clean)
             if (local.handledLocally) {
-                recordResult(clean, local.message, local.ok, local.fixAction)
+                recordResult(
+                    command = clean,
+                    resultMessage = local.message,
+                    isOk = local.ok,
+                    fixAction = local.fixAction,
+                    speak = liveSession == null
+                )
+                onComplete?.invoke(local.message)
                 return@launch
             }
 
-            // Fallback to real Gemini / Groq REST API
             val s = _uiState.value.settings
             val aiResult = aiClient.askAssistant(
                 prompt = clean,
@@ -576,13 +682,15 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 userName = s.userName,
                 notes = s.notes
             )
-            val formatted = if (aiResult.ok) "ok. ${aiResult.message}" else "failed. ${aiResult.message}"
+            val formatted = if (aiResult.ok) "ok. " + aiResult.message else "failed. " + aiResult.message
             recordResult(
                 command = clean,
                 resultMessage = formatted,
                 isOk = aiResult.ok,
-                fixAction = if (!aiResult.ok && !_uiState.value.hasAnyAiKey) FixAction.API_KEYS else null
+                fixAction = if (!aiResult.ok && !_uiState.value.hasAnyAiKey) FixAction.API_KEYS else null,
+                speak = liveSession == null
             )
+            onComplete?.invoke(formatted)
         }
     }
 
@@ -590,7 +698,8 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         command: String,
         resultMessage: String,
         isOk: Boolean,
-        fixAction: FixAction?
+        fixAction: FixAction?,
+        speak: Boolean = true
     ) {
         val entry = HistoryEntry(
             command = command,
@@ -603,16 +712,16 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.update {
             it.copy(
                 settings = it.settings.copy(history = newHistory),
-                robotState = if (isOk) RobotState.HAPPY else RobotState.ERROR,
+                robotState = if (liveSession != null) RobotState.LISTENING else if (isOk) RobotState.HAPPY else RobotState.ERROR,
                 lastToast = ToastMessage(resultMessage, isOk, fixAction)
             )
         }
 
-        if (_uiState.value.settings.speakReplies) {
+        if (speak && _uiState.value.settings.speakReplies) {
             val spoken = resultMessage.removePrefix("ok.").removePrefix("failed.").trim()
             speakText(spoken)
         }
-        setIdleDelayed(1500)
+        if (liveSession == null) setIdleDelayed(1500)
     }
 
     private fun speakText(text: String) {
@@ -750,6 +859,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
     override fun onCleared() {
         ControlService.keyLearnListener = null
+        stopLive("App band ho raha hai.")
         runCatching { speechRecognizer?.destroy() }
         runCatching { tts?.stop(); tts?.shutdown() }
         super.onCleared()
