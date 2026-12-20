@@ -1,6 +1,5 @@
 package com.example.ai
 
-import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioRecord
@@ -15,7 +14,6 @@ import okhttp3.Request
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okio.ByteString
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.LinkedBlockingQueue
@@ -28,7 +26,6 @@ import java.util.concurrent.atomic.AtomicBoolean
  * the single source of truth for command execution.
  */
 class LiveSession(
-    private val context: Context,
     apiKey: String,
     selectedModel: String,
     private val host: Host
@@ -132,7 +129,10 @@ class LiveSession(
     @Synchronized
     private fun retryOrFinish(reason: String) {
         if (!running.get() || ready.get()) return
+        val previousSocket = socket
+        socket = null
         modelIndex += 1
+        previousSocket?.close(1000, "trying fallback model")
         if (modelIndex < models.size) {
             postStatus("Live model retry ho raha hai...")
             connectNextModel()
@@ -177,6 +177,7 @@ class LiveSession(
                 .put("parts", JSONArray().put(JSONObject().put("text", instruction))))
             .put("tools", JSONArray().put(JSONObject()
                 .put("functionDeclarations", JSONArray().put(declaration))))
+            .put("inputAudioTranscription", JSONObject())
             .put("outputAudioTranscription", JSONObject()))
     }
 
