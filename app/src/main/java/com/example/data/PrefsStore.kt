@@ -40,9 +40,9 @@ object AiModels {
         "gemini-2.0-flash"
     )
     val LIVE_MODELS = listOf(
-        "gemini-2.5-flash-native-audio-preview",
-        "gemini-2.0-flash-live-001",
-        "gemini-2.5-flash-live"
+        "gemini-4-live",
+        "gemini-live-2.5-flash-native-audio",
+        "gemini-live-1"
     )
     val GROQ_MODELS = listOf(
         "llama-3.3-70b-versatile",
@@ -125,8 +125,8 @@ class PrefsStore(context: Context) {
         userName = prefs.getString(PrefKeys.USER_NAME, "Dost")?.ifBlank { "Dost" } ?: "Dost",
         geminiModel = prefs.getString(PrefKeys.GEMINI_MODEL, AiModels.GEMINI_MODELS.first())
             ?: AiModels.GEMINI_MODELS.first(),
-        liveModel = prefs.getString(PrefKeys.LIVE_MODEL, AiModels.LIVE_MODELS.first())
-            ?: AiModels.LIVE_MODELS.first(),
+        liveModel = (prefs.getString(PrefKeys.LIVE_MODEL, AiModels.LIVE_MODELS.first())
+            ?: AiModels.LIVE_MODELS.first()).takeIf { it in AiModels.LIVE_MODELS } ?: AiModels.LIVE_MODELS.first(),
         groqModel = prefs.getString(PrefKeys.GROQ_MODEL, AiModels.GROQ_MODELS.first())
             ?: AiModels.GROQ_MODELS.first(),
         history = decodeHistory(prefs.getString(PrefKeys.HISTORY, "[]")),
