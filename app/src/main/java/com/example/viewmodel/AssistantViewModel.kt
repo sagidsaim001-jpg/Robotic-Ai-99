@@ -487,6 +487,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             return
         }
 
+        if (!_uiState.value.settings.enabled) setPowerEnabled(true)
         val current = _uiState.value.settings
         if (current.geminiKey.isBlank()) {
             _uiState.update {
@@ -525,7 +526,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
                 override fun onToolCommand(command: String, reply: (String) -> Unit) {
                     _uiState.update { it.copy(robotState = RobotState.THINKING, liveStatusLabel = "Command: " + command.take(70)) }
-                    runCommand(command) { result ->
+                    runLiveDeviceCommand(command) { result ->
                         reply(result)
                         _uiState.update {
                             if (liveSession != null) it.copy(robotState = RobotState.LISTENING)
@@ -694,6 +695,37 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    private fun runLiveDeviceCommand(rawCommand: String, onComplete: (String) -> Unit) {
+        val clean = rawCommand.trim()
+        if (clean.isEmpty()) {
+            onComplete("failed. Command khali hai.")
+            return
+        }
+        activeCommandJob?.cancel()
+        activeCommandJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    robotState = RobotState.THINKING,
+                    selectedTab = MainTab.HOME,
+                    lastToast = ToastMessage("Device command chal raha hai: $clean", true)
+                )
+            }
+            val local = engine.executeLocal(clean)
+            val result = if (local.handledLocally) {
+                local.message
+            } else {
+                "failed. Is command ke liye abhi direct device action available nahi hai."
+            }
+            recordResult(
+                command = clean,
+                resultMessage = result,
+                isOk = local.handledLocally && local.ok,
+                fixAction = local.fixAction,
+                speak = false
+            )
+            onComplete(result)
+        }
+    }
     private fun recordResult(
         command: String,
         resultMessage: String,
