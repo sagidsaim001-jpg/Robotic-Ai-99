@@ -8,6 +8,7 @@ import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import com.example.data.AiModels
 import android.util.Base64
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -37,7 +38,7 @@ class LiveSession(
     }
 
     private val key = apiKey.trim()
-    private val models = (listOf(selectedModel) + FALLBACK_MODELS).filter { it.isNotBlank() }.distinct()
+    private val models = AiModels.ordered(AiModels.LIVE_MODELS, selectedModel)
     private val handler = Handler(Looper.getMainLooper())
     private val running = AtomicBoolean(false)
     private val ready = AtomicBoolean(false)
