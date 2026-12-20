@@ -48,12 +48,21 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Create debug signing key
+      - name: Restore stable debug signing key
+        uses: actions/cache@v4
+        with:
+          path: debug.keystore
+          key: saji-voice-debug-signing-v1
+
+      - name: Create debug signing key if cache is empty
         run: |
-          keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=SAJI Voice Debug,O=SAJI,C=PK"
+          fi
+          keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey
 
       - name: Build debug APK
-        run: gradle --no-daemon :app:assembleDebug
+        run: gradle --no-daemon -PVERSION_CODE=${GITHUB_RUN_NUMBER} :app:assembleDebug
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
