@@ -1,5 +1,6 @@
 package com.example.ai
 
+import com.example.data.AiModels
 import com.example.data.NoteItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -13,7 +14,8 @@ import java.util.concurrent.TimeUnit
 
 data class AiTestResult(
     val ok: Boolean,
-    val message: String
+    val message: String,
+    val httpCode: Int? = null
 )
 
 class AiRestClient {
@@ -55,10 +57,10 @@ class AiRestClient {
                 client.newCall(request).execute().use { resp ->
                     val body = resp.body?.string().orEmpty()
                     if (resp.isSuccessful) {
-                        AiTestResult(true, "Key sahi hai ($model)")
+                        AiTestResult(true, "Key sahi hai ($model)", resp.code)
                     } else {
                         val err = extractError(body, "HTTP ${resp.code}")
-                        AiTestResult(false, err)
+                        AiTestResult(false, err, resp.code)
                     }
                 }
             }.getOrElse { e ->
@@ -72,17 +74,12 @@ class AiRestClient {
             if (cleanKey.isEmpty()) {
                 return@withContext AiTestResult(false, "Groq key khali hai")
             }
-            val payload = JSONObject()
-                .put("model", model)
-                .put("max_tokens", 8)
-                .put(
-                    "messages",
-                    JSONArray().put(
-                        JSONObject()
-                            .put("role", "user")
-                            .put("content", "Reply only: OK")
-                    )
-                )
+            val payload = buildGroqPayload(
+                model = model,
+                system = null,
+                user = "Reply only: OK",
+                maxTokens = 8
+            )
 
             runCatching {
                 val request = Request.Builder()
@@ -123,13 +120,85 @@ class AiRestClient {
                 "mein 1-3 lines mein jawab do.$notesContext"
 
         if (geminiKey.isNotBlank()) {
-            val res = callGemini(prompt, systemText, geminiKey.trim(), geminiModel)
+            val res = callGeminiWithFallback(prompt, systemText, geminiKey.trim(), geminiModel)
             if (res.ok || groqKey.isBlank()) return@withContext res
         }
         if (groqKey.isNotBlank()) {
-            return@withContext callGroq(prompt, systemText, groqKey.trim(), groqModel)
+            return@withContext callGroqWithFallback(prompt, systemText, groqKey.trim(), groqModel)
         }
         AiTestResult(false, "AI key lagayi nahi gayi. API box ya Settings mein key daalo.")
+    }
+
+    private fun callGeminiWithFallback(
+        prompt: String,
+        system: String,
+        key: String,
+        selectedModel: String
+    ): AiTestResult {
+        val candidates = AiModels.ordered(AiModels.GEMINI_MODELS, selectedModel)
+        var last = AiTestResult(false, "Gemini ka koi selected model kaam nahi kar raha.")
+        for ((index, model) in candidates.withIndex()) {
+            val result = callGemini(prompt, system, key, model)
+            if (result.ok) return result
+            last = result
+            val message = result.message.lowercase()
+            val keyProblem = result.httpCode == 401 ||
+                (message.contains("api key") && (message.contains("invalid") || message.contains("not valid")))
+            if (keyProblem) return result
+            val unavailable = result.httpCode == 404 ||
+                message.contains("model not found") ||
+                message.contains("unknown model") ||
+                message.contains("model is not available") ||
+                message.contains("model is unavailable")
+            val temporary = result.httpCode == 429 || (result.httpCode ?: 0) >= 500
+            if (index == candidates.lastIndex || (!unavailable && !temporary)) return result
+        }
+        return last
+    }
+
+    private fun callGroqWithFallback(
+        prompt: String,
+        system: String,
+        key: String,
+        selectedModel: String
+    ): AiTestResult {
+        val candidates = AiModels.ordered(AiModels.GROQ_MODELS, selectedModel)
+        var last = AiTestResult(false, "Groq ka koi selected model kaam nahi kar raha.")
+        for ((index, model) in candidates.withIndex()) {
+            val result = callGroq(prompt, system, key, model)
+            if (result.ok) return result
+            last = result
+            if (result.httpCode == 401 || result.httpCode == 403 || index == candidates.lastIndex) return result
+            // Skydive style: try the next model when this one's quota or availability fails.
+        }
+        return last
+    }
+
+    private fun buildGroqPayload(
+        model: String,
+        system: String?,
+        user: String,
+        maxTokens: Int
+    ): JSONObject {
+        val messages = JSONArray()
+        if (!system.isNullOrBlank()) {
+            messages.put(JSONObject().put("role", "system").put("content", system))
+        }
+        messages.put(JSONObject().put("role", "user").put("content", user))
+
+        val payload = JSONObject()
+            .put("model", model)
+            .put("messages", messages)
+            .put("max_completion_tokens", maxTokens)
+
+        if (model.startsWith("openai/")) {
+            payload.put("reasoning_effort", "low")
+                .put("include_reasoning", false)
+        } else {
+            payload.put("reasoning_effort", "none")
+                .put("reasoning_format", "hidden")
+        }
+        return payload
     }
 
     private fun callGemini(prompt: String, system: String, key: String, model: String): AiTestResult {
@@ -159,7 +228,7 @@ class AiRestClient {
             client.newCall(req).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    return AiTestResult(false, extractError(body, "Gemini error ${resp.code}"))
+                    return AiTestResult(false, extractError(body, "Gemini error ${resp.code}"), resp.code)
                 }
                 val text = JSONObject(body)
                     .optJSONArray("candidates")
@@ -179,15 +248,12 @@ class AiRestClient {
     }
 
     private fun callGroq(prompt: String, system: String, key: String, model: String): AiTestResult {
-        val payload = JSONObject()
-            .put("model", model)
-            .put("max_tokens", 220)
-            .put(
-                "messages",
-                JSONArray()
-                    .put(JSONObject().put("role", "system").put("content", system))
-                    .put(JSONObject().put("role", "user").put("content", prompt))
-            )
+        val payload = buildGroqPayload(
+            model = model,
+            system = system,
+            user = prompt,
+            maxTokens = 220
+        )
 
         return runCatching {
             val req = Request.Builder()
@@ -198,7 +264,7 @@ class AiRestClient {
             client.newCall(req).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    return AiTestResult(false, extractError(body, "Groq error ${resp.code}"))
+                    return AiTestResult(false, extractError(body, "Groq error ${resp.code}"), resp.code)
                 }
                 val text = JSONObject(body)
                     .optJSONArray("choices")
