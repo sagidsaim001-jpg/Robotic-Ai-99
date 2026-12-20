@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.sajivoice.kvrxqm"
     minSdk = 24
     targetSdk = 37
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = providers.gradleProperty("VERSION_CODE").orElse("1").get().toInt()
+    versionName = "1.0.${versionCode}"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
