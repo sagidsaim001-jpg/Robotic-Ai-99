@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">SAJI Voice</string>
+    <string name="accessibility_service_description">SAJI Voice phone control ke liye screen actions (Back, Home, Recents, Scroll, Tap, Type) run karta hai. Koi data bahar nahi bhejta.</string>
+</resources>

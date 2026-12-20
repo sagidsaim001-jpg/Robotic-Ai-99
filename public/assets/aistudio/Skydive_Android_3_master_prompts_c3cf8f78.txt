@@ -1,0 +1,290 @@
+SKYDIVE ANDROID: 3 MASTER PROMPTS
+
+HOW TO USE
+Give your builder AI the three prompts one at a time, in order. Install and test the APK after each step before sending the next.
+Attach with every prompt: the repository link https://github.com/sagidsaim001-jpg/Skydive-Android
+Attach the mockup screenshot with prompts 1 and 3. Attach the robot GLB file with prompt 3.
+Paste only ONE prompt per message. After each build, send the AI screenshots and any error text.
+Prompts 2 and 3 start with the "PROJECT CONTEXT AND RULES" block, so paste that block again at the start of each.
+
+
+==================================================================
+PROMPT 1: DESIGN SYSTEM, ONBOARDING, API BOX, HOME, NAVIGATION
+==================================================================
+
+### PROJECT CONTEXT AND RULES (keep in all 3 prompts)
+
+You are upgrading an existing, working Android app called SAJI Voice (repo name Skydive-Android). Repository: https://github.com/sagidsaim001-jpg/Skydive-Android. Clone it and read it fully before changing anything.
+
+- Package: com.saji.voice. Language: Java only (do not add Kotlin to existing files). Build: Gradle. minSdk 26. Main target: Android 13 on ARM32 (armeabi-v7a). The app must also work on Android TV with a remote (focus highlights on every control).
+- The app is a voice assistant that controls the phone. It uses an AccessibilityService (ControlService), Gemini Live over WebSocket (LiveSession), Gemini and Groq REST fallbacks (Gemini, Groq), a local command parser (Commands) and a shared tool dispatcher (ControlService.liveTool to dispatchTool to deviceTool to extraTool; normal mode uses Commands.parseTool to runTool).
+- UI helpers live in Ui.java (colors(), dp(), text(), button(), glass(), pill(), press(), tvFocus(), isTv(), prefs(), THEMES). Custom views: BuddyView (robot), StarsView (background), NavItem (bottom nav), OrbView (mic orb). Main screen: MainActivity.java with three stages: perm, api, main (tabs Home, Settings, Profile).
+- SharedPreferences keys already in use (never rename them): key, groq, live, aa, tvOrb, speak, systemScreen, theme, size, alpha, learn, history, notes, chat, enabled, setupDone, apiDone, userName, geminiModel, liveModel, groqModel.
+
+HARD RULES
+1. Do not remove, rename or break any existing feature, permission flow, preference key, voice command, tool or screen. Restyle and extend only.
+2. Do not fake anything. Buttons must do the real thing, and results shown to the user must be real.
+3. No new runtime permissions unless a feature truly needs one.
+4. Do not add heavy dependencies. The APK must stay fast on ARM32 and low RAM devices.
+5. Do not bypass Android permission prompts. Keep the existing setup flow.
+6. Builds are done by GitHub Actions (workflow "Build APK", on push to main, publishes a release with SajiVoice.apk and SajiHelper.apk). After the work: bump versionCode and versionName in app/build.gradle, push, watch the workflow, fix any compile error, and report the release link.
+7. There is no Android SDK on some machines, so CI is the real compiler. Keep the code simple and syntax-safe, and re-read each file after editing.
+8. All visible app text stays in Roman Urdu (Hinglish) as it is today. Keep the tone friendly.
+
+### GOAL OF THIS STEP
+
+Make the first-run experience and the Home screen look exactly like the attached mockup (purple wave background, bust robot, floating mic circle, Start/Off buttons, four chips, command row, rounded bottom navigation with an underline). Quality target: a premium, modern, smooth app. 60 fps animations, no jank.
+
+### DESIGN SYSTEM (create or finish in Ui.java)
+
+- Colors: pure black #000000 for onboarding and system bars. Main background is a deep navy gradient (#0B0B2A to #14103A to #1B1250) with four soft purple waves at the bottom. Accent gradient: cyan #22D3EE, violet #7C4DFF, magenta #D946EF. Text: white 100%, secondary white 70%, hint white 45%. Success green #22C55E, warning amber #F59E0B, error #EF4444.
+- Surfaces: glass cards (fill white 8 to 10% alpha, 1dp border white 14% alpha, radius 20 to 28dp). Pills fully rounded.
+- Typography: sans-serif; titles 28 to 36sp bold; section labels 13sp bold, letter-spaced, uppercase, 60% alpha; body 15 to 16sp; chips 13sp.
+- Spacing: 4dp grid; screen side padding 20dp; card padding 16dp.
+- Motion: press feedback scale 0.96 over 90ms; screen transitions fade+slide 220ms; entrance animations staggered 60ms; use DecelerateInterpolator and OvershootInterpolator(1.2f) where playful. Respect the system "remove animations" setting by shortening or skipping animations.
+- TV: every focusable control gets a visible focus ring (Ui.tvFocus), and D-pad order must be logical.
+- Support portrait first; landscape must not crash or clip (scroll where needed). Respect status and navigation bar insets.
+
+### SCREEN A: ONBOARDING PERMISSIONS (stage perm)
+
+1. Full black background with a slow twinkling star field (StarsView, 60 to 90 stars, random twinkle).
+2. Centered large mic button (OrbView style): pulsing glow rings, gradient circle, white mic icon. Under it, a smaller accessibility button (person-in-circle icon) with its own subtle pulse.
+3. Buttons cascade in on first open (mic first, then accessibility, 150ms apart).
+4. Title "Shuru karte hain" and one line of helper text under each button saying why the permission is needed.
+5. Tapping mic asks for RECORD_AUDIO. Tapping accessibility opens the Accessibility settings and, if AutoAccess (WRITE_SECURE_SETTINGS via ADB) is already granted, enables it automatically. Each button turns green with a check mark and a small pop animation once its permission is granted.
+6. When both are granted, show a short success animation and slide to the API box. If the user already finished setup (setupDone), skip this screen.
+7. If a permission is denied, show a calm inline message with a "Dobara koshish" action. Never loop or block the app.
+
+### SCREEN B: API BOX (stage api)
+
+1. One large glass card, slides up with fade. Title "AI key lagao".
+2. Two input fields: Gemini key and Groq key. Each field: rounded, single line, hint text, show/hide eye icon on the right (the eye icon changes between open and crossed), paste button, clear button. Keys are masked by default.
+3. Under each field a small "Example" chip (shows the format only, never a real key) and a "Free key lo" link that opens the provider page.
+4. Row of buttons: Save (gradient, primary) and Test (outline). Test calls the real provider (Gemini.test(key) and a Groq equivalent) and shows a spinner, then a green "Key sahi hai" or a red reason. Never claim success without a real response.
+5. Model selection: three pill buttons per provider (use the existing ALL_MODELS lists in Gemini.java, Groq.java, LiveSession.java and Ui.ordered() so the selected model comes first). Selected pill has the gradient fill. Selection saves to geminiModel, liveModel, groqModel.
+6. A "Baad mein" skip link is allowed only if at least one key exists or the app can run without AI for local commands. Saving sets apiDone.
+7. Keyboard must not cover the buttons: the card scrolls and the focused field stays visible.
+
+### SCREEN C: HOME (tab 1 of main)
+
+Layout, top to bottom, exactly like the mockup:
+
+1. Greeting line (36sp bold) with the saved userName and a short animated wave or sparkle, then the subtitle "Bolo. Phone karega.".
+2. Hero area (about 42% of screen height): the robot (BuddyView for now; Prompt 3 swaps it for the 3D model) standing on soft glow, with a floating glass mic circle overlapping its bottom. Tapping the robot makes it hop and wave. Tapping the mic circle calls ControlService.instance.micTap() (start listening, finish listening, or stop the running task). The mic circle shows states: idle (violet glow), listening (cyan rings pulsing with audio level), busy (rotating arc), success (green flash).
+3. Two buttons side by side: Start (gradient, glow) and Off (outline). They write the enabled pref through setPower and update the orb and live session. The active one is visually selected. Both have a one-line status text under them ("Assistant chal raha hai" or "Band hai").
+4. A row of four chips: Mic, Control, Live, AI key. Each shows a small colored status dot (green ok, amber needs attention, red missing) driven by real state (permission granted, accessibility enabled, live switch, key present). Tapping a chip takes the user to the exact fix (permission request, accessibility settings, Settings tab section, API box).
+5. Command row: rounded text field "Yahan command likho..." plus a gradient circular send button. Sending runs the same path as voice text input. Show the last result in a small glass toast above the row.
+6. Bottom navigation (see below).
+
+### SCREEN D: BOTTOM NAVIGATION SHELL
+
+- Three tabs: Home, Settings, Profile. Rounded top corners (28dp), glass fill, 78dp high, safe-area aware.
+- Each item: icon (drawn in Canvas, no assets needed) plus label. The selected item is white with a gradient underline that slides between tabs (animated 200ms). Unselected is white 55%.
+- Tab content switches with fade+slide. Tab state survives rotation and returning from system settings.
+- Back button on Home exits; on other tabs it returns to Home.
+
+### BACKGROUND
+
+StarsView supports two modes: black stars (onboarding) and main (fades into the navy gradient with four slowly drifting purple waves). Waves are cubic paths drawn once per frame with small phase shifts. Cap at 30 fps if the device is slow.
+
+### EDGE CASES TO HANDLE
+
+- First launch, relaunch after setup, permission revoked later (return to the correct stage), no internet during Test, rotated screen, TV remote only, very small screens (320dp wide), large font sizes (scale 1.3).
+- No crashes if ControlService.instance is null (service not running yet): show a clear message and a button to enable accessibility.
+
+### ACCEPTANCE CHECKLIST FOR PROMPT 1
+
+- App opens black with stars and animated buttons.
+- Both permissions flow works and persists.
+- API box saves, tests for real, and models can be chosen.
+- Home matches the mockup, Start/Off works, chips show the true status, the command row runs commands, and the mic circle controls listening.
+- All old features still work. The workflow is green and the release has both APKs.
+- Final report lists changed files, new version, release link, and anything you could not verify.
+
+
+==================================================================
+PROMPT 2: SETTINGS, PROFILE, EVERY CONTROL, COMMAND AND TOOL CATALOG
+==================================================================
+
+Send this only after Prompt 1 is built and working. Start your message by pasting the "PROJECT CONTEXT AND RULES" block from Prompt 1 again, then continue with the text below.
+
+### GOAL OF THIS STEP
+
+Build the Settings tab and the Profile tab to the same premium standard as Home, with every existing feature reachable, categorized and toggleable. Then audit that every voice command and every tool still works in both normal mode and Gemini Live mode.
+
+### SETTINGS TAB (tab 2)
+
+General behavior: a scrolling page with a large title "Settings", a search field at the top that filters settings by name, and collapsible glass category cards. Each row has an icon, a title, a one-line description, and a control on the right (switch, slider, pill selector or arrow). Switches animate (thumb slide plus color fade) and save instantly. Changes apply immediately without restarting the app. A row that needs a permission shows an amber "Permission chahiye" tag and fixes itself when tapped.
+
+Categories and rows (keep every existing pref key):
+
+1. AI and Keys
+   - Gemini key and Groq key (masked, show/hide, edit, Test button with real result).
+   - Model pickers: Gemini model, Live model, Groq model (three pills each; the selected one first; saves to geminiModel, liveModel, groqModel).
+   - "Free key lo" links.
+2. Voice and Live
+   - Gemini Live switch (live).
+   - Bolna (speak replies) switch (speak).
+   - Show screen text to AI (systemScreen).
+   - Voice status line: shows whether Live is connected, connecting or off.
+3. Orb and Look
+   - Accessibility orb on/off (aa).
+   - Orb on TV (tvOrb).
+   - Theme cycle (theme): Neon (cyan, violet, magenta) plus the existing themes, each shown as a small gradient swatch.
+   - Orb size slider 56 to 110dp (size) with live preview.
+   - Orb transparency slider 30 to 100 percent (alpha) with live preview.
+4. Permissions and Setup
+   - A live checklist: Microphone, Accessibility, Notifications (Android 13), Contacts, Write Settings, Do Not Disturb access, AutoAccess (WRITE_SECURE_SETTINGS via ADB). Each row shows a green check or an amber action button that opens the right system page. State refreshes when the user returns to the app.
+   - "Setup dobara dikhao" button (resets setupDone/apiDone flow, not the saved keys).
+5. TV Remote
+   - Learn remote buttons (learn) with a guided screen, a list of learned keys and a clear option.
+6. Assistant control
+   - Start/Off (enabled) mirrored from Home so both always agree.
+7. About
+   - Version, build number, repo link, "Check update" button that opens the latest release page.
+
+Extra polish for Settings: section headers with letter spacing, divider lines at white 8%, ripple/press effect on rows, haptic tick on toggles, TV focus ring, and large-font safety (no clipped text).
+
+### PROFILE TAB (tab 3)
+
+1. Header: round gradient avatar with the first letter of userName, editable name field (saves userName, used in the Home greeting), small status pill ("Assistant ON" or "OFF").
+2. Stats cards (real numbers only): commands run, successful vs failed, days used, most used command. Compute from history; no invented values.
+3. Command history list (history): newest first, each row shows text, time and a result icon. Tap re-runs it. Long press deletes. "Clear all" with confirmation.
+4. Yaad-dasht (notes): add, edit, delete short notes; the AI can read them.
+5. Quick help: collapsible "Kya bol sakte ho" examples grouped by category (see catalog below), each example is tappable and runs.
+6. Free key links, "Setup dobara dikhao", and Privacy note in plain words: keys stay on the device, audio goes only to the selected AI provider when Live or AI is used.
+7. Optional extras that fit (do not remove the above): backup/restore of settings as a text blob the user can copy, and a "Report problem" button that copies device info (device_info tool) to the clipboard.
+
+### COMMAND AND TOOL CATALOG (must all keep working in BOTH modes)
+
+Normal mode goes through Commands.parse and parseTool. Live mode goes through the declarations in LiveSession. Both end in the same ControlService.dispatchTool. Results must start with "ok." or "failed." and the spoken or shown reply must reflect the real result.
+
+- Apps and navigation: open app, back, home, recents, scroll, tap by text, type text, search in app (youtube, maps, chrome/google, playstore)
+- Device: set_volume, set_stream_volume, set_ringer_mode, set_brightness, set_torch, set_torch_level (Android 13+), set_rotation, set_dnd, take_screenshot, screen_record, device_info, keyboard (show/hide)
+- System: system_action (notifications, quick_settings, recents, power_menu, lock_screen, split_screen), settings_panel, open_settings (all pages including wifi, bluetooth, hotspot, battery saver, airplane, display, sound, apps, storage, date, language, accessibility, developer)
+- Media: media_control (play, pause, next, previous)
+- Communication: dial_number, call_contact (needs READ_CONTACTS), whatsapp_chat
+- Productivity: set_timer, set_alarm, add_calendar_event, clipboard (copy, cut, paste, select_all, set, read), navigate and navigate_to (maps)
+- Camera and gallery: open_camera (photo or video), open_gallery
+
+Audit tasks:
+- Write a table of every tool, its normal-mode phrases (English, Roman Urdu, Hindi-style) and its Live declaration. Fix any tool that exists in only one mode.
+- Run a local parser regression test with at least 100 phrases comparing old and new parse results. Only intended changes are allowed. Pay attention to false matches such as "phone silent karo" being mistaken for a contact call.
+- Handle failure paths honestly: permission missing, feature not supported on this Android version, accessibility not enabled. The reply must say what is missing and open the right fix screen.
+- Add the Settings entries for any permission a tool needs, so each tool has a visible way to enable it.
+
+### ACCESSIBILITY AND QUALITY
+
+- Content descriptions on every icon button, minimum 48dp touch targets, contrast ratio at least 4.5:1 for text.
+- No memory leaks: unregister listeners in onDestroy/onPause; handlers use weak references or are cleared.
+- No network or heavy work on the UI thread. Debounce slider writes (save at end of drag).
+- Everything renders correctly on 360x640dp, 411x891dp, 600dp tablet and 1920x1080 TV.
+
+### ACCEPTANCE CHECKLIST FOR PROMPT 2
+
+- Every setting from the old app is present, categorized, searchable and toggles correctly.
+- Settings and Home stay in sync (Start/Off, Live, Orb).
+- Profile shows real stats, history re-run, notes, help, name.
+- All tools in the catalog work in normal and Live mode, and the regression test passes.
+- No old feature missing. The workflow is green. Version bumped. Release link and a list of anything unverified are in the final report.
+
+
+==================================================================
+PROMPT 3: 3D ROBOT (GLB), ANIMATION STATES, PERFORMANCE, BUILD AND RELEASE
+==================================================================
+
+Send this only after Prompts 1 and 2 are built and working. Paste the "PROJECT CONTEXT AND RULES" block from Prompt 1 again first, then attach the robot GLB file and the mockup image, then continue with the text below.
+
+### GOAL OF THIS STEP
+
+Replace the flat vector robot on the Home screen with the attached 3D robot model, rendered in real time, reacting to everything the assistant does. Keep the vector BuddyView as a safe fallback. Do not change the model's look.
+
+### WHAT THE GLB CONTAINS (verified facts, do not assume more)
+
+- glTF 2.0 binary, about 1.5 MB, no extensions. One scene, one node, one mesh, one primitive, one material.
+- About 14,000 vertices and 19,700 triangles. Attributes: position, normal, one UV set. No tangents, no vertex colors.
+- One PBR metallic-roughness material (base color, metallic-roughness, normal map), opaque, single-sided. Three JPEG textures of 2048x2048 each.
+- No skeleton, no skin, no animation clips, no morph targets, no cameras.
+- Look: a cute orange and white full-body robot with a round helmet head, black face screen with a white rim, two antennas with balls, ear cups, small body, arms and legs. The eyes (cream with a blue iris) are painted into the base color texture, and there is no mouth.
+- The mesh is mostly one connected piece (head, torso, arms and legs are welded together), plus three tiny pieces. So head-only or arm-only motion is not possible by simply selecting a part.
+- The front of the robot faces +Z. Bounds roughly x +-0.78, y +-0.95, z +-0.59.
+
+CONSEQUENCES YOU MUST RESPECT: you can truthfully implement whole-model motion (float, sway, tilt, turn, squash and stretch, hop, scale pulse, rotation toward the touch point) and effects around the model (glow, rings, sparkles). You must not claim arm waving, finger movement, mouth movement or real eye animation unless you actually build and verify them. If you add blink or head motion by geometry work, explain exactly how it was done and show that it does not tear the mesh.
+
+### STEP 0: COMPATIBILITY CHECK AND REPORT (do this first, then continue)
+
+Before writing code, write a short report to the user covering: what the GLB supports, what it lacks, which animations are real and which are not possible, which renderer you chose and why, expected memory use on ARM32, and the fallback plan. Then implement everything below.
+
+### RENDERER CHOICE
+
+- Use Google Filament (filament-android plus gltfio-android, and filament-utils-android only if it helps) after checking that the version you pick has armeabi-v7a native libraries and works with minSdk 26. SceneView is acceptable only if it does not force a newer minSdk or Compose into this Java app. Pick one, justify it, and pin the exact version.
+- Render into a TextureView (or SurfaceView with a transparent surface) so the robot floats over the purple wave background with no black box. Verify the alpha works.
+- Wrap everything in one Java class RobotView (extends FrameLayout) with a small public API (below). The rest of the app must not know about Filament.
+- ABI filters in app/build.gradle: armeabi-v7a and arm64-v8a only. Keep the existing build working.
+- Keep R8/ProGuard rules so Filament and gltfio classes are not stripped (if minify is on).
+
+### ASSET PREPARATION
+
+- Keep the model's geometry and UVs unchanged. Do not re-model or recolor it.
+- Downscale the three textures from 2048 to 1024 (or 512 for the ORM and normal maps if the quality loss is invisible) to keep RAM and load time low on ARM32. Re-pack the GLB with the same material setup and ship it in assets/. Document how it was repacked and compare before and after screenshots.
+- Compress the GLB further only if it keeps the look identical.
+
+### SCENE, LIGHTING AND CAMERA
+
+- Camera: perspective, slightly above the chest, framed so the whole robot fits in the hero area with room for the floating mic circle. Make the framing adjustable by constants.
+- Lighting: one key directional light, one soft fill, a subtle rim light in violet or cyan to match the app. Use a small indirect light (spherical harmonics) so the PBR metals do not look black. Preserve the textures and material look.
+- Resolution: render at the view size times a scale of 0.75 to 1.0 depending on device speed. Cap the frame rate at 30 fps on weak devices. Pause rendering when the view is not visible, the app is in the background, or the Home tab is not selected. Release all Filament objects in onDestroy.
+
+### PUBLIC API OF RobotView
+
+- setState(State s) with states: IDLE, LISTENING, THINKING, TALKING, HAPPY, ERROR, SLEEP.
+- setAudioLevel(float 0..1) for talking and listening intensity.
+- hop() for a tap reaction, setActive(boolean) for the Start/Off state.
+- isReady() and a listener onReady/onFailed so Home can show the vector fallback until the 3D model is ready or if it fails.
+
+### ANIMATION STATES (all procedural, whole-model plus effects)
+
+- IDLE: gentle floating (sine, about 3 to 4 s period, small amplitude), slight sway, tiny turn to the left and right as if looking around, subtle breathing scale, soft glow under the feet.
+- BLINK: the eyes are baked in the texture. Implement blink only by a method you can verify: for example, small unlit dark eyelid patches built from the eye region triangles that appear for 120 ms every 3 to 6 s. If you cannot make it look right, do not fake it; say so in the report and skip it.
+- LISTENING: lean toward the user, slightly larger, cyan pulse rings driven by mic level, antennas tilt (only if you separate them safely), faster tiny sway.
+- THINKING: slow tilt to one side, gentle orbit of small dots or a rotating arc near the head, slower float.
+- TALKING: rhythmic bob and scale pulse driven by the real audio level of the AI voice (RMS of Live PCM sent to AudioTrack; for normal TTS use UtteranceProgressListener start/done and a soft synthetic rhythm clearly marked as such in code).
+- HAPPY: quick hop with squash and stretch, spin of about 15 degrees, sparkle burst, returns to IDLE after about 1.2 s.
+- ERROR: small shake side to side and a dim amber glow.
+- SLEEP: slower breathing, lower glow, used when assistant is Off.
+
+All transitions blend smoothly (about 250 ms ease), never snap. Animation uses a single Choreographer driven loop and one ValueAnimator-style time source. No per-frame allocation.
+
+Optional advanced (only if you can do it safely and honestly): split the mesh by a height threshold to move the head separately, or by an x-position threshold to move the arms. Check for visible tearing at the seams. If there is any tearing, do not ship it. Do not claim real arm or head movement unless it is visible and clean in your own captured frames.
+
+### EVENT WIRING (use the real events that already exist)
+
+- Mic button or micTap() starts listening: LISTENING; user finished speaking: THINKING.
+- AI reply starts (TTS onStart, or the first Live audio chunk): TALKING; feed setAudioLevel from the Live PCM chunks. Reply done: back to IDLE.
+- A command or tool returns a result starting with "ok.": HAPPY. Starting with "failed.": ERROR.
+- Start/Off (enabled): IDLE or SLEEP.
+- Add a small thread-safe state bus in ControlService (or a tiny static class) so LiveSession, TTS and Commands can publish states without referencing the view. MainActivity subscribes while visible and unsubscribes in onPause. Marshal everything to the main thread.
+- The floating orb overlay may also use a small state color, but do not change its existing behavior.
+
+### SAFETY, FALLBACK AND PERFORMANCE
+
+- Crash-loop guard: before the first 3D init, write a pref flag robot3dInit=true; clear it after the first successful rendered frame. If the app starts and the flag is still true, the previous attempt crashed, so disable 3D, use BuddyView, and show a note in Settings.
+- Add a Settings switch "3D robot" (Orb and Look category) with an "Auto" default. If the device has too little RAM (ActivityManager.isLowRamDevice() or under about 1.5 GB), too old a GPU (no OpenGL ES 3.0) or an exception occurs, fall back to the vector robot automatically and log the reason.
+- Load the model on a background thread, create Filament resources on the thread Filament requires, and show the vector robot until the first frame is ready, then crossfade.
+- Targets on an ARM32 phone: first frame within about 2 s after the Home tab opens, steady 30 fps, under about 150 MB extra RAM, and no ANR. APK size increase should be reported.
+- Everything else in the app keeps working if 3D fails.
+
+### TESTING AND DELIVERY
+
+- Render and save screenshots of every state (idle, listening, thinking, talking, happy, error, sleep) from a desktop or emulator if possible, and include them in the report.
+- Do not claim a device test you did not do. State clearly what was verified in CI only.
+- Bump versionCode and versionName, push to main, watch the "Build APK" workflow, fix any compile or packaging error, and confirm the release contains both SajiVoice.apk and SajiHelper.apk.
+- Final report: what the GLB supports, what was implemented for real, what was not possible and why, files changed, version, release link, known limits, and next steps.
+
+### ACCEPTANCE CHECKLIST FOR PROMPT 3
+
+- The exact attached robot shows on Home where the vector robot was, over the purple background, with the same textures and colors.
+- Idle float and look-around work. Listening, thinking, talking and happy react to the real events.
+- Talking reacts to the real AI voice level.
+- Fallback to the vector robot works and the crash-loop guard exists.
+- No existing feature or screen changed. The workflow is green and the release is published.

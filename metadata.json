@@ -1,0 +1,6 @@
+{
+  "name": "SAJI Voice",
+  "description": "Roman Urdu voice assistant for Android phone control with animated neon buddy robot, Accessibility control, Gemini/Groq AI keys, Settings, and Profile.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
