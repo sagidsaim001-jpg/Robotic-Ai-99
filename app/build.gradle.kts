@@ -10,7 +10,7 @@ plugins {
 
 android {
   namespace = "com.example"
-  compileSdk { version = release(37) { minorApiLevel = 0 } }
+  compileSdk { version = preview("Cinnamon Bun") }
 
   defaultConfig {
     applicationId = "com.aistudio.sajivoice.kvrxqm"
