@@ -78,7 +78,7 @@ class AiRestClient {
                 model = model,
                 system = null,
                 user = "Reply only: OK",
-                maxTokens = 8
+                maxTokens = 128
             )
 
             runCatching {
@@ -90,10 +90,10 @@ class AiRestClient {
                 client.newCall(request).execute().use { resp ->
                     val body = resp.body?.string().orEmpty()
                     if (resp.isSuccessful) {
-                        AiTestResult(true, "Key sahi hai ($model)")
+                        AiTestResult(true, "Key sahi hai ($model)", resp.code)
                     } else {
                         val err = extractError(body, "HTTP ${resp.code}")
-                        AiTestResult(false, err)
+                        AiTestResult(false, err, resp.code)
                     }
                 }
             }.getOrElse { e ->
