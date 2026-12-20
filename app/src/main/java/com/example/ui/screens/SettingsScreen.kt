@@ -344,7 +344,7 @@ fun SettingsScreen(
                 ) {
                     SettingsSwitchRow(
                         title = "Gemini Live",
-                        description = "Real-time audio mode (Status: ${state.liveStatusLabel})",
+                        description = "Mic button se start/stop. Sirf mic audio Gemini ko jati hai, screen share nahi hoti. 10 min baad auto stop.",
                         checked = state.settings.liveEnabled,
                         onCheckedChange = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
