@@ -511,7 +511,6 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
         lateinit var created: com.example.ai.LiveSession
         created = com.example.ai.LiveSession(
-            appContext,
             current.geminiKey,
             current.liveModel,
             object : com.example.ai.LiveSession.Host {
