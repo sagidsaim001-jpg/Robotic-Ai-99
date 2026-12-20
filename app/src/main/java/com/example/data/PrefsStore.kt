@@ -35,23 +35,23 @@ object PrefKeys {
 
 object AiModels {
     val GEMINI_MODELS = listOf(
-        "gemini-2.5-flash",
-        "gemini-2.5-pro",
-        "gemini-2.0-flash"
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash",
+        "gemini-3.1-flash-lite"
     )
     val LIVE_MODELS = listOf(
         "gemini-4-live",
-        "gemini-live-2.5-flash-native-audio",
-        "gemini-live-1"
+        "gemini-3.1-flash-live-preview"
     )
     val GROQ_MODELS = listOf(
-        "llama-3.3-70b-versatile",
-        "llama-3.1-8b-instant",
-        "gemma2-9b-it"
+        "openai/gpt-oss-120b",
+        "openai/gpt-oss-20b",
+        "qwen/qwen3.8-27b"
     )
 
     fun ordered(all: List<String>, selected: String): List<String> {
-        val clean = selected.ifBlank { all.first() }
+        if (all.isEmpty()) return emptyList()
+        val clean = selected.takeIf { it in all } ?: all.first()
         return listOf(clean) + all.filterNot { it == clean }
     }
 }
@@ -123,12 +123,12 @@ class PrefsStore(context: Context) {
         setupDone = prefs.getBoolean(PrefKeys.SETUP_DONE, false),
         apiDone = prefs.getBoolean(PrefKeys.API_DONE, false),
         userName = prefs.getString(PrefKeys.USER_NAME, "Dost")?.ifBlank { "Dost" } ?: "Dost",
-        geminiModel = prefs.getString(PrefKeys.GEMINI_MODEL, AiModels.GEMINI_MODELS.first())
-            ?: AiModels.GEMINI_MODELS.first(),
+        geminiModel = (prefs.getString(PrefKeys.GEMINI_MODEL, AiModels.GEMINI_MODELS.first())
+            ?: AiModels.GEMINI_MODELS.first()).takeIf { it in AiModels.GEMINI_MODELS } ?: AiModels.GEMINI_MODELS.first(),
         liveModel = (prefs.getString(PrefKeys.LIVE_MODEL, AiModels.LIVE_MODELS.first())
             ?: AiModels.LIVE_MODELS.first()).takeIf { it in AiModels.LIVE_MODELS } ?: AiModels.LIVE_MODELS.first(),
-        groqModel = prefs.getString(PrefKeys.GROQ_MODEL, AiModels.GROQ_MODELS.first())
-            ?: AiModels.GROQ_MODELS.first(),
+        groqModel = (prefs.getString(PrefKeys.GROQ_MODEL, AiModels.GROQ_MODELS.first())
+            ?: AiModels.GROQ_MODELS.first()).takeIf { it in AiModels.GROQ_MODELS } ?: AiModels.GROQ_MODELS.first(),
         history = decodeHistory(prefs.getString(PrefKeys.HISTORY, "[]")),
         notes = decodeNotes(prefs.getString(PrefKeys.NOTES, "[]")),
         learnedKeys = decodeLearnedKeys(prefs.getString(PrefKeys.LEARN, "[]"))
